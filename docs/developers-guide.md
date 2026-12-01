@@ -305,6 +305,23 @@ change. The selection scopes Python coverage to `./typos_config_builder` with
 deleting near-fully covered contract tests then cannot move the percentage.
 `tests/workflow_reading.py` remains for the suite-runs-once contract.
 
+### Release wheel contract
+
+`tests/test_release_wheel_contract.py` holds `.github/workflows/release.yml` to
+the handout that cannot publish a release without its wheel. The release job
+downloads the artefact by name (`wheels-pure`), so a missing artefact fails the
+download rather than leaving an empty directory; the upload searches all of
+`dist` for `*.whl` rather than an assumed download layout; and the upload exits
+1 when it finds no wheel, so an empty search fails the step. The contract
+reports a download that names no artefact, a name the wheel job never builds, a
+download that does not say where the wheel lands, an upload that searches
+somewhere else, an upload that never runs, and a guard that cannot fail. It
+also executes the step's own `run` script under `bash` with a recording `gh`
+stub on `PATH`: an empty `dist` must exit non-zero without calling the
+uploader, while a populated `dist` must upload each wheel once with
+`--clobber`. A change to the handout must update the contract in the same
+commit.
+
 ## Runner placement
 
 `ci.yml`'s `lint-test` and `coverage-main.yml`'s `coverage-upload` run on
