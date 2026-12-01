@@ -77,6 +77,31 @@ def test_the_release_workflow_hands_over_the_wheel_it_builds() -> None:
         (
             workflow(
                 script=(
+                    "set -eu\n"
+                    "mapfile -d '' wheels < "
+                    "<(find dist -type f -name '*.whl' -print0)\n"
+                    "if (( ${#wheels[@]} == 0 )); then exit 0; else exit 1; fi\n"
+                    'gh release upload v0.0.0 "${wheels[@]}" --clobber'
+                )
+            ),
+            "still succeeds",
+        ),
+        (
+            workflow(
+                script=(
+                    "set -eu\n"
+                    "mapfile -d '' wheels < "
+                    "<(find dist -type f -name '*.whl' -print0)\n"
+                    "if (( ${#wheels[@]} == 0 )); then exit 0; fi\n"
+                    "exit 1\n"
+                    'gh release upload v0.0.0 "${wheels[@]}" --clobber'
+                )
+            ),
+            "still succeeds",
+        ),
+        (
+            workflow(
+                script=(
                     f"{unguarded_script(SEARCH)}\n"
                     'if [ -z "not empty" ]; then exit 1; fi'
                 )
@@ -94,6 +119,8 @@ def test_the_release_workflow_hands_over_the_wheel_it_builds() -> None:
         "commented-guard",
         "trailing-comment-guard",
         "empty-branch-exit-zero",
+        "else-branch-exit",
+        "exit-after-fi",
         "unrelated-emptiness",
     ],
 )

@@ -35,11 +35,17 @@ _FIND = re.compile(r"\bfind\s+(?P<root>\S+)\s[^|]*-name\s+['\"]?\*\.whl['\"]?")
 _COLLECTION = re.compile(
     r"\b(?:mapfile|readarray)\b[^\n<]*?\s(?P<variable>[A-Za-z_]\w*)\s*<"
 )
+#: The guard must test the array the search filled and fail in the branch taken
+#: when it is empty. An `exit 1` in an `else` branch, or after the `fi`, does
+#: not make an empty search fail.
 _GUARD = re.compile(
-    r"\bif\s+(?P<condition>[^\n]*?)\s*;\s*then\b(?P<body>.*?)\bexit\s+1\b",
+    r"if\s+\(\(\s*\$\{#(?P<variable>[A-Za-z_]\w*)\[@\]\}\s*==\s*0\s*\)\)"
+    r"\s*;\s*then\b"
+    r"(?:(?!\b(?:else|fi)\b).)*?"
+    r"\bexit\s+1\b"
+    r"(?:(?!\bfi\b).)*\bfi\b",
     re.DOTALL,
 )
-_EMPTINESS = re.compile(r"(?:-eq\s+0|==\s*0|-z\b|!\s*-s\b)")
 _EXPRESSION = re.compile(r"\$\{\{[^}]*\}\}")
 
 #: A ``gh`` stand-in that records its arguments instead of publishing.
@@ -116,18 +122,15 @@ def builder_artifact_name(document: Document) -> str | None:
 def guarded_empty_search(script: str) -> bool:
     """Return whether an empty search drives the script to exit non-zero.
 
-    The condition must test the collection the search filled, so an ``if``
-    that checks some unrelated emptiness cannot stand in for a real guard.
+    The guard must test the collection the search filled and fail in the
+    branch taken when it is empty: an `exit 1` in an `else` branch, or after
+    the `fi`, does not make an empty search fail.
     """
     collected = _COLLECTION.search(script)
     if collected is None:
         return False
     variable = collected.group("variable")
-    for guard in _GUARD.finditer(script):
-        condition = guard.group("condition")
-        if variable in condition and _EMPTINESS.search(condition):
-            return True
-    return False
+    return any(guard.group("variable") == variable for guard in _GUARD.finditer(script))
 
 
 def _download_defects(settings: dict[object, object], document: Document) -> list[str]:
