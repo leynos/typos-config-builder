@@ -109,16 +109,16 @@ def _should_select_tracked_path(candidate: pathlib.Path, root: pathlib.Path) -> 
             # their domain skip reason instead of treating them as deletions.
             return True
         os.lstat(candidate)
-    except FileNotFoundError:
+    except FileNotFoundError, NotADirectoryError:
         return False
-    except OSError:
-        # Retain non-ENOENT failures so policy exclusions still run before
-        # read(), and any selected unreadable path fails closed with a metric.
+    except OSError, RuntimeError:
+        # Retain symlink-loop and non-absence failures so policy exclusions
+        # still run before read(), and selected unreadable paths fail closed.
         return True
     return True
 
 
-def select_present(
+def _select_present(
     repository: pathlib.Path, relatives: cabc.Sequence[pathlib.Path]
 ) -> tuple[pathlib.Path, ...]:
     """Keep tracked paths that still exist in the worktree during selection.
@@ -126,10 +126,10 @@ def select_present(
     An unstaged deletion leaves a path in Git's index after the file has been
     removed from disk. Dropping absent entries inside the worktree prevents
     the phrase scan from failing closed on work the author is mid-way through
-    removing. Symlinks, paths resolving outside the worktree, and non-absence
-    ``OSError`` failures stay in selection so policy exclusions run first and
-    :meth:`RepositoryTextSource.read` still emits domain skip outcomes or
-    fails closed.
+    removing. Symlinks, paths resolving outside the worktree, symlink-loop
+    resolution errors, and non-absence ``OSError`` failures stay in selection
+    so policy exclusions run first and :meth:`RepositoryTextSource.read` still
+    emits domain skip outcomes or fails closed.
 
     Parameters
     ----------
@@ -146,8 +146,11 @@ def select_present(
 
     Examples
     --------
-    >>> select_present(pathlib.Path("."), ())  # doctest: +SKIP
-    ()
+    >>> _select_present(
+    ...     pathlib.Path("."),
+    ...     (pathlib.Path("README.md"), pathlib.Path("deleted.md")),
+    ... )  # doctest: +SKIP
+    (PosixPath('README.md'),)
     """
     root = repository.resolve()
     return tuple(
@@ -194,7 +197,7 @@ class RepositoryTextSource:
             If ``git`` cannot enumerate the repository's tracked files.
         """
         return iter(
-            select_present(
+            _select_present(
                 self.repository, phrases_files.tracked_files(self.repository)
             )
         )

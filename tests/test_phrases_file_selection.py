@@ -60,7 +60,7 @@ def test_select_present_keeps_only_existing_paths(tmp_path: pathlib.Path) -> Non
     repository.mkdir()
     (repository / "README.md").write_text("Ordinary prose.\n", encoding="utf-8")
 
-    selected = phrase_source.select_present(
+    selected = phrase_source._select_present(
         repository,
         (
             pathlib.Path("README.md"),
@@ -74,6 +74,23 @@ def test_select_present_keeps_only_existing_paths(tmp_path: pathlib.Path) -> Non
     )
 
 
+def test_select_present_skips_a_regular_file_parent(tmp_path: pathlib.Path) -> None:
+    """Tracked paths under a regular-file parent are skipped like deletions."""
+    repository = tmp_path / "worktree"
+    repository.mkdir()
+    (repository / "docs").write_text("replaced directory", encoding="utf-8")
+    (repository / "README.md").write_text("Ordinary prose.\n", encoding="utf-8")
+
+    selected = phrase_source._select_present(
+        repository,
+        (pathlib.Path("docs/README.md"), pathlib.Path("README.md")),
+    )
+
+    assert selected == (pathlib.Path("README.md"),), (
+        "skip stale tracked descendants beneath a regular-file parent"
+    )
+
+
 def test_select_present_keeps_a_directory_replacement(
     tmp_path: pathlib.Path,
 ) -> None:
@@ -82,9 +99,38 @@ def test_select_present_keeps_a_directory_replacement(
     repository.mkdir()
     (repository / "README.md").mkdir()
 
-    selected = phrase_source.select_present(repository, (pathlib.Path("README.md"),))
+    selected = phrase_source._select_present(repository, (pathlib.Path("README.md"),))
 
     assert selected == (pathlib.Path("README.md"),), "a directory is present"
+
+
+def test_select_present_retains_symlink_loop_for_policy_filtering(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A symlink-loop path stays selected so exclusions can drop it cleanly."""
+    repository = build_repository(
+        tmp_path,
+        {
+            ".typos-oxendict-base.toml": cache_text(exclude=(".git", "loop/**")),
+            "loop/README.md": "Ignored file behind a later symlink loop.\n",
+            "NOTES.md": f"Prefer {PROHIBITED}.\n",
+        },
+    )
+    (repository / "loop" / "README.md").unlink()
+    (repository / "loop").rmdir()
+    (repository / "loop").symlink_to("loop")
+
+    selected = phrase_source._select_present(
+        repository,
+        (pathlib.Path("loop/README.md"), pathlib.Path("NOTES.md")),
+    )
+    assert selected == (pathlib.Path("loop/README.md"), pathlib.Path("NOTES.md"))
+
+    result = phrases.find_phrases(
+        phrase_source.RepositoryTextSource(repository),
+        phrases.load_policy(repository),
+    )
+    assert [finding.path for finding in result.findings] == [pathlib.Path("NOTES.md")]
 
 
 def test_select_present_retains_non_absence_metadata_errors(
@@ -101,7 +147,7 @@ def test_select_present_retains_non_absence_metadata_errors(
 
     monkeypatch.setattr(phrase_source.os, "lstat", unreadable_metadata)
 
-    selected = phrase_source.select_present(repository, (pathlib.Path("README.md"),))
+    selected = phrase_source._select_present(repository, (pathlib.Path("README.md"),))
     assert selected == (pathlib.Path("README.md"),), (
         "retain non-ENOENT paths for policy filtering and fail-closed reads"
     )
