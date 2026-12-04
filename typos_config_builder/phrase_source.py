@@ -13,6 +13,7 @@ imports the filesystem layer.
 
 from __future__ import annotations
 
+import os
 import typing as typ
 
 from typos_config_builder import phrase_scan, phrases, phrases_files
@@ -100,6 +101,65 @@ def _failure_reason(outcome: ScanFailure) -> phrases.ScanFailureReason:
         raise ValueError(message) from None
 
 
+def _should_select_tracked_path(candidate: pathlib.Path, root: pathlib.Path) -> bool:
+    """Return whether a tracked candidate belongs in worktree selection."""
+    try:
+        if not phrases_files.is_inside_worktree(candidate, root):
+            # Keep symlinks and outside-worktree targets so read() reports
+            # their domain skip reason instead of treating them as deletions.
+            return True
+        os.lstat(candidate)
+    except FileNotFoundError, NotADirectoryError:
+        return False
+    except OSError, RuntimeError:
+        # Retain symlink-loop and non-absence failures so policy exclusions
+        # still run before read(), and selected unreadable paths fail closed.
+        return True
+    return True
+
+
+def _select_present(
+    repository: pathlib.Path, relatives: cabc.Sequence[pathlib.Path]
+) -> tuple[pathlib.Path, ...]:
+    """Keep tracked paths that still exist in the worktree during selection.
+
+    An unstaged deletion leaves a path in Git's index after the file has been
+    removed from disk. Dropping absent entries inside the worktree prevents
+    the phrase scan from failing closed on work the author is mid-way through
+    removing. Symlinks, paths resolving outside the worktree, symlink-loop
+    resolution errors, and non-absence ``OSError`` failures stay in selection
+    so policy exclusions run first and :meth:`RepositoryTextSource.read` still
+    emits domain skip outcomes or fails closed.
+
+    Parameters
+    ----------
+    repository
+        Git worktree the paths are relative to.
+    relatives
+        Repository-relative tracked paths, in the order to preserve.
+
+    Returns
+    -------
+    tuple[pathlib.Path, ...]
+        Tracked paths selected for policy filtering and reading, order
+        preserved.
+
+    Examples
+    --------
+    >>> _select_present(
+    ...     pathlib.Path("."),
+    ...     (pathlib.Path("README.md"), pathlib.Path("deleted.md")),
+    ... )  # doctest: +SKIP
+    (PosixPath('README.md'),)
+    """
+    root = repository.resolve()
+    return tuple(
+        relative
+        for relative in relatives
+        if _should_select_tracked_path(root / relative, root)
+    )
+
+
 class RepositoryTextSource:
     """Adapt a Git worktree to the phrase query's tracked-text port.
 
@@ -117,12 +177,17 @@ class RepositoryTextSource:
         self.root = repository.resolve()
 
     def tracked_paths(self) -> cabc.Iterator[pathlib.Path]:
-        """Yield every tracked path, in Git's deterministic order.
+        """Yield every tracked path that is still present in the worktree.
+
+        Enumeration reads the index, which keeps naming a file after an
+        unstaged deletion has removed it from disk. Such a path is dropped
+        eagerly here so selection finishes before any file is read; a file that
+        disappears after selection still fails closed in :meth:`read`.
 
         Returns
         -------
         collections.abc.Iterator[pathlib.Path]
-            Repository-relative paths, whether or not they are readable.
+            Repository-relative paths that exist in Git's deterministic order.
 
         Raises
         ------
@@ -131,7 +196,11 @@ class RepositoryTextSource:
         subprocess.CalledProcessError
             If ``git`` cannot enumerate the repository's tracked files.
         """
-        return iter(phrases_files.tracked_files(self.repository))
+        return iter(
+            _select_present(
+                self.repository, phrases_files.tracked_files(self.repository)
+            )
+        )
 
     def read(self, relative: pathlib.Path) -> phrases.TrackedInput:
         """Read one tracked path and report it as a domain record.
