@@ -246,9 +246,10 @@ uvx --from "git+https://github.com/leynos/typos-config-builder.git@FULL_COMMIT_S
 ```
 
 The command reads `.typos-oxendict-base.toml`, merges `typos.local.toml` when
-it is present, and scans every tracked file except the policy documents
-themselves. A finding is printed as a location, the phrase as written, and the
-prescribed replacement:
+it is present, and scans every tracked file present in the worktree except the
+policy documents themselves; tracked paths already absent from the worktree
+(such as unstaged deletions) are omitted from selection. A finding is printed
+as a location, the phrase as written, and the prescribed replacement:
 
 ```plaintext
 docs/users-guide.md:42:15: some-phrase -> somephrase

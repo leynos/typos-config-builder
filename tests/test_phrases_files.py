@@ -26,6 +26,9 @@ from conftest import (
 
 from typos_config_builder import phrase_source, phrases, phrases_files
 
+if typ.TYPE_CHECKING:
+    import collections.abc as cabc
+
 # Placeholder commit identifier for a submodule gitlink. Git records a
 # gitlink without resolving the object, so the commit need not exist.
 GITLINK_COMMIT = "0" * 39 + "1"
@@ -153,14 +156,26 @@ def test_policy_documents_are_not_scanned(tmp_path: pathlib.Path) -> None:
 
 
 def test_tracked_file_removed_after_enumeration_fails_closed(
-    tmp_path: pathlib.Path,
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A vanished tracked file raises rather than silently passing."""
+    """A tracked file removed after selection still fails closed."""
     repository = build_repository(
         tmp_path,
         {".typos-oxendict-base.toml": cache_text(), "README.md": "Readable once.\n"},
     )
-    (repository / "README.md").unlink()
+    original_tracked_paths = phrase_source.RepositoryTextSource.tracked_paths
+
+    def select_then_unlink(
+        self: phrase_source.RepositoryTextSource,
+    ) -> cabc.Iterator[pathlib.Path]:
+        """Select while present, then remove the file before reading."""
+        selected = tuple(original_tracked_paths(self))
+        (self.repository / "README.md").unlink()
+        return iter(selected)
+
+    monkeypatch.setattr(
+        phrase_source.RepositoryTextSource, "tracked_paths", select_then_unlink
+    )
 
     with pytest.raises(phrases.PhraseScanError) as error:
         _find_phrases(repository)
