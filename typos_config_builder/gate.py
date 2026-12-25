@@ -12,7 +12,6 @@ other in the same run. The gate reports the worst exit code of every stage.
 
 from __future__ import annotations
 
-import dataclasses as dc
 import os
 import pathlib
 
@@ -23,21 +22,37 @@ import sys
 import typing as typ
 
 from typos_config_builder import builder, phrase_scan_reporting, phrases, phrases_files
+from typos_config_builder.gate_types import (
+    FINDINGS_EXIT,
+    GateOptions,
+    GateResult,
+    Scope,
+)
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
-#: Scopes a consumer may submit to Typos.
-Scope = typ.Literal["markdown", "all"]
+# The option and result types are re-exported so callers keep one import site.
+__all__ = [
+    "COMMAND_BUDGET_BYTES",
+    "FINDINGS_EXIT",
+    "GateOptions",
+    "GateResult",
+    "Scope",
+    "TyposFailedError",
+    "TyposRunner",
+    "TyposUnavailableError",
+    "gate",
+    "run_typos",
+    "select_files",
+    "typos_executable",
+]
 
 #: Upper bound on the bytes one Typos command line may occupy. Paths vary
 #: enormously in length, so a byte budget bounds the command where a path count
 #: cannot. The figure sits well inside the smallest limit the supported
 #: platforms impose, leaving room for the environment the process inherits.
 COMMAND_BUDGET_BYTES = 30000
-
-#: Exit code Typos and this gate use to report findings.
-FINDINGS_EXIT = 2
 
 _MARKDOWN_SUFFIX = ".md"
 
@@ -69,91 +84,6 @@ class TyposUnavailableError(RuntimeError):
 # reports it as one concise line rather than a traceback.
 class TyposFailedError(OSError):
     """Report that a Typos invocation did not run to completion."""
-
-
-@dc.dataclass(frozen=True, slots=True)
-class GateOptions:
-    """Select the authority, cache policy, and scope for one gate run.
-
-    Grouping the three settings keeps :func:`gate` within the repository's
-    argument-count limit and gives callers one value to pass on.
-
-    Attributes
-    ----------
-    source
-        Local path or HTTPS authority. The live shared dictionary is used by
-        default.
-    offline
-        Require an already-valid local cache when true.
-    scope
-        ``markdown`` submits tracked Markdown only; ``all`` submits every
-        tracked path and searches hidden files.
-    """
-
-    source: str | None = None
-    offline: bool = False
-    scope: Scope = "markdown"
-
-
-@dc.dataclass(frozen=True, slots=True)
-class GateResult:
-    """Describe the outcome of every gate stage.
-
-    Attributes
-    ----------
-    build
-        Cache status and generated-configuration state.
-    typos_exit
-        Worst exit code reported by the Typos stage.
-    phrase_findings
-        Prohibited phrases found in tracked text.
-    """
-
-    build: builder.BuildResult
-    typos_exit: int
-    phrase_findings: tuple[phrases.PhraseFinding, ...]
-
-    @property
-    def status(self) -> int:
-        """Worst exit code observed across the gate's stages.
-
-        Returns
-        -------
-        int
-            Zero when every stage passed, otherwise the worst stage's code.
-
-        Examples
-        --------
-        >>> result = GateResult(
-        ...     builder.BuildResult("current", pathlib.Path("typos.toml"), True),
-        ...     0,
-        ...     (),
-        ... )
-        >>> result.status
-        0
-        """
-        return max(self.typos_exit, FINDINGS_EXIT if self.phrase_findings else 0)
-
-    @property
-    def is_clean(self) -> bool:
-        """Whether every gate stage passed.
-
-        Returns
-        -------
-        bool
-            True when no stage reported a finding or a failure.
-
-        Examples
-        --------
-        >>> result = GateResult(
-        ...     builder.BuildResult("current", pathlib.Path("typos.toml"), True),
-        ...     2,
-        ...     (),
-        ... )
-        >>> result.is_clean
-        False
-        """
-        return self.status == 0
 
 
 def select_files(
