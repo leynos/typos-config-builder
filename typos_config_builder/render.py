@@ -6,6 +6,8 @@ import json
 import tomllib
 import typing as typ
 
+from typos_config_builder.policy import GENERATED_LOCALE, MARKDOWN_GLOBS
+
 if typ.TYPE_CHECKING:
     from typos_config_builder.policy import Dictionary
 
@@ -88,7 +90,7 @@ def _markdown_section(patterns: tuple[str, ...]) -> list[str]:
         return []
     return [
         "[type.markdown]",
-        *_array("extend-glob", ("*.md",)),
+        *_array("extend-glob", MARKDOWN_GLOBS),
         *_array("extend-ignore-re", patterns),
         "",
     ]
@@ -128,7 +130,7 @@ def render(dictionary: Dictionary) -> str:
         *_array("extend-exclude", dictionary.excluded_files),
         "",
         "[default]",
-        'locale = "en-gb"',
+        f"locale = {_string(GENERATED_LOCALE)}",
         *_array("extend-ignore-re", dictionary.ignore_patterns),
         "",
         *_markdown_section(dictionary.markdown_patterns),

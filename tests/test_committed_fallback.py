@@ -253,12 +253,24 @@ def test_check_reports_only_overlay_drift_in_the_fallback(
     assert builder.build(repository, check=True).is_current
 
     write_overlay(repository, '[words]\naccepted = ["LocalWidget"]\n')
-    with pytest.raises(builder.ConfigDriftError):
+    with pytest.raises(builder.ConfigDriftError) as drift:
         builder.build(repository, check=True)
+    assert drift.value.missing == builder.MissingDictionary(
+        builder.DEFAULT_SOURCE, offline=False, error=mock.ANY
+    )
 
 
 @pytest.mark.usefixtures("opener")
-@pytest.mark.parametrize("content", [b"\xff", b"[default", b"default = 3\n"])
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"\xff",
+        b"[default",
+        b"default = 3\n",
+        b"[default]\nlocale = 3\n",
+        b'[type.markdown]\nextend-glob = "*.md"\n',
+    ],
+)
 def test_an_unusable_committed_configuration_fails_without_a_rewrite(
     repository: pathlib.Path, capsys: pytest.CaptureFixture[str], content: bytes
 ) -> None:
@@ -272,6 +284,40 @@ def test_an_unusable_committed_configuration_fails_without_a_rewrite(
     assert "download failed" in captured.err
     assert "error: committed configuration" in captured.err
     assert output.read_bytes() == content
+
+
+@pytest.mark.usefixtures("opener")
+def test_build_reports_a_fallback_as_data(
+    consumer: cabc.Callable[[str], pathlib.Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A library caller learns of the outage from the result, not from output."""
+    result = builder.build(consumer(ORDINARY_PROSE))
+
+    assert result.missing is not None
+    assert isinstance(result.missing.error, cache.NetworkUnavailableError)
+    assert result.missing.error.__cause__ is URL_FAILURE
+    assert "warning" not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("generated", "overlay"),
+    [
+        ('widgit = "widget"', '[words]\naccepted = ["Widgit"]\n'),
+        ('Widgit = "Widgit"', '[words.corrections]\nwidgit = "widget"\n'),
+    ],
+    ids=["accept", "correct"],
+)
+def test_an_overlay_decision_replaces_a_word_in_any_case(
+    repository: pathlib.Path, generated: str, overlay: str
+) -> None:
+    """Typos ignores case, so two spellings must not leave two decisions."""
+    output = repository / builder.OUTPUT_NAME
+    output.write_text(f"[default.extend-words]\n{generated}\n", encoding="utf-8")
+    write_overlay(repository, overlay)
+
+    selected = committed.load(output, repository / builder.OVERLAY_NAME)
+
+    assert len(render.word_mappings(selected.dictionary)) == 1
 
 
 @pytest.mark.usefixtures("opener")

@@ -24,6 +24,7 @@ import typing as typ
 from typos_config_builder import (
     builder,
     committed,
+    fallback_reporting,
     phrase_scan_reporting,
     phrases,
     phrases_files,
@@ -327,6 +328,7 @@ def gate(
     build_result = builder.build(
         repository, selected.source, offline=selected.offline, check=False
     )
+    fallback_reporting.publish(build_result)
     tracked = phrases_files.tracked_files(repository)
     # Typos follows a path given on its command line even when that path is a
     # symlink, so the worktree filter is applied before the paths are handed

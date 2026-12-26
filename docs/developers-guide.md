@@ -30,9 +30,15 @@ external-tool orchestration.
 
 The package keeps a small, acyclic dependency graph:
 
-- `cli` imports `builder`, `phrases`, `gate`, and `phrase_scan_reporting`.
+- `cli` imports `builder`, `phrases`, `gate`, `phrase_scan_reporting`, and
+  `fallback_reporting`.
 - `gate` imports `builder`, `committed`, `phrases`, `phrases_files`,
-  `phrase_scan_reporting`, and `gate_types`, whose values it re-exports.
+  `phrase_scan_reporting`, `fallback_reporting`, and `gate_types`, whose values
+  it re-exports.
+- `fallback_reporting` imports `builder`, and only the command modules `cli`
+  and `gate` import it. The builder prints nothing: `BuildResult.missing` and
+  `ConfigBuilderError.missing` say why the shared dictionary was unavailable,
+  and this module turns them into warnings.
 - `phrases` imports `builder`, `policy`, `phrase_matching`, and `pathspec`
   only, and never the filesystem layer. `phrase_matching` is a leaf that imports
   `patterns` at runtime: it masks ignored spans and reports prohibited phrases
@@ -64,9 +70,9 @@ The package keeps a small, acyclic dependency graph:
   helpers belong in `remote.py` rather than being imported back out of
   `http.py`.
 
-`policy`, `patterns`, and `render` import nothing else from the package, so
-each stays a leaf that lower-level modules can depend on without risking a
-cycle.
+`patterns` imports nothing else from the package. `policy` imports only
+`patterns`, and `render` imports only `policy`, so lower-level modules can
+depend on any of them without risking a cycle.
 
 ### Subprocess owners
 
@@ -92,8 +98,8 @@ Git enumeration only through the `phrase_source` adapter.
 Keep each module under four hundred lines; split a module into a sibling before
 appending further behaviour once it approaches the limit. Headroom is thin in
 `phrase_file_open_windows_native.py` at 397 lines, `remote.py` at 395 lines,
-`phrases_files.py` at 386 lines, and `policy.py` at 369 lines. `gate.py` is at
-349 lines after its value types moved to `gate_types.py`. `phrases.py` is at
+`phrases_files.py` at 386 lines, and `policy.py` at 386 lines. `gate.py` is at
+351 lines after its value types moved to `gate_types.py`. `phrases.py` is at
 346 lines, its pure matcher `phrase_matching.py` at 227, the `phrase_source.py`
 adapter at 172, and `phrase_scan_reporting.py` at 241. The `remote.py` module
 owns the HTTPS path, the bounded response read, the cache-identity checks, and
@@ -109,17 +115,20 @@ the gate uses, so a test records invocations without starting a process.
 `builder.build` offers the packaged snapshot to `cache.refresh` only when the
 repository has no `typos.toml`. Otherwise it catches
 `cache.NetworkUnavailableError` and `cache.CacheMissingError`, the two ways a
-refresh reports that no dictionary is available, prints the warning, and
-returns a `BuildResult` whose `fallback` holds the policy that `committed.load`
-recovered. `remote.cache_can_stand_in` keeps a cache that was seeded from the
-snapshot from serving in that case, because it was never downloaded.
+refresh reports that no dictionary is available, and returns a `BuildResult`
+whose `fallback` holds the policy that `committed.load` recovered and whose
+`missing` says why it was needed. `remote.cache_can_stand_in` keeps a cache
+that was seeded from the snapshot from serving in that case, because it was
+never downloaded.
 
 `policy.load_generated` turns the generated configuration back into a
 `Dictionary`, and the ordinary `policy.merge` then applies the overlay. Entries
 the overlay decides are dropped from the committed side first: the committed
 file also contains the overlay it was generated with, so an entry edited since
-then would look like a conflict with shared policy. When the overlay adds
-nothing, Typos reads the tracked file itself. When it does,
+then would look like a conflict with shared policy. That match ignores case, as
+Typos does. `load_generated` rejects a locale or Markdown glob that generation
+could not have written, because rendering again would hide the change. When the
+overlay adds nothing, Typos reads the tracked file itself. When it does,
 `committed.configuration` writes the combined policy to a temporary directory
 and `gate` passes it with `--isolated`, without which Typos would layer the
 tracked file beneath it and restore patterns the overlay withdraws.

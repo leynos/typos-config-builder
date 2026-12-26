@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import dataclasses as dc
 import pathlib
-import sys
 
 from typos_config_builder import cache, committed, policy, render
 
@@ -16,6 +15,25 @@ CACHE_NAME = ".typos-oxendict-base.toml"
 METADATA_NAME = ".typos-oxendict-base.json"
 OVERLAY_NAME = "typos.local.toml"
 OUTPUT_NAME = "typos.toml"
+
+
+@dc.dataclass(frozen=True, slots=True)
+class MissingDictionary:
+    """Explain why a build had no copy of the shared dictionary.
+
+    Attributes
+    ----------
+    source
+        Authority that was not downloaded.
+    offline
+        Whether the caller forbade the download, so none was attempted.
+    error
+        Failure that ended the download, when one was reported.
+    """
+
+    source: str
+    offline: bool
+    error: Exception | None = None
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -33,16 +51,45 @@ class BuildResult:
     fallback
         Policy taken from the committed configuration because the shared
         dictionary was out of reach, or ``None`` after an ordinary build.
+    missing
+        Why the shared dictionary was unavailable, when a fallback was used.
     """
 
     refresh_status: str
     output: pathlib.Path
     is_current: bool
     fallback: committed.CommittedPolicy | None = None
+    missing: MissingDictionary | None = None
 
 
 class ConfigBuilderError(Exception):
-    """Base class for expected config-builder failures."""
+    """Base class for expected config-builder failures.
+
+    Attributes
+    ----------
+    missing
+        Why the shared dictionary was unavailable, when the failure happened
+        in a fallback.
+    """
+
+    missing: MissingDictionary | None = None
+
+
+class CommittedConfigError(ConfigBuilderError):
+    """Report that the committed configuration cannot be used as a fallback."""
+
+    def __init__(self, error: Exception, missing: MissingDictionary) -> None:
+        """Record the failure and the outage that made the fallback necessary.
+
+        Parameters
+        ----------
+        error
+            Failure reported while reading the configuration or its overlay.
+        missing
+            Why the shared dictionary was unavailable.
+        """
+        self.missing = missing
+        super().__init__(str(error))
 
 
 class ConfigDriftError(ConfigBuilderError):
@@ -54,15 +101,20 @@ class ConfigDriftError(ConfigBuilderError):
         Path to the missing or stale generated configuration.
     """
 
-    def __init__(self, output: pathlib.Path) -> None:
+    def __init__(
+        self, output: pathlib.Path, missing: MissingDictionary | None = None
+    ) -> None:
         """Record the generated configuration that requires regeneration.
 
         Parameters
         ----------
         output
             Path to the missing or stale generated configuration.
+        missing
+            Why the shared dictionary was unavailable, in a fallback.
         """
         self.output = output
+        self.missing = missing
         super().__init__(f"generated configuration is stale: {output}")
 
 
@@ -103,37 +155,19 @@ def _output_is_current(output: pathlib.Path, rendered: str) -> bool:
         return False
 
 
-def _warn(message: str) -> None:
-    """Print one warning on standard error, ahead of any later output."""
-    print(f"warning: {message}", file=sys.stderr, flush=True)
-
-
-def _missing_dictionary(error: Exception | None = None, *, offline: bool) -> str:
-    """Explain why this run has no copy of the shared dictionary."""
-    if offline:
-        reason = f"offline mode forbids downloading {DEFAULT_SOURCE}"
-    else:
-        # The cause names the transport failure; the wrapper repeats the URL.
-        detail = "" if error is None else f" ({error.__cause__ or error})"
-        reason = f"the shared dictionary download failed: {DEFAULT_SOURCE}{detail}"
-    return f"{reason}, and there is no cached copy"
-
-
-def _use_committed(output: pathlib.Path, *, check: bool, missing: str) -> BuildResult:
+def _use_committed(
+    output: pathlib.Path, *, check: bool, missing: MissingDictionary
+) -> BuildResult:
     """Fall back to the committed configuration without changing it."""
-    _warn(
-        f"{missing}; using the committed {OUTPUT_NAME} unchanged. "
-        "Shared phrase corrections are not checked in this run."
+    try:
+        selected = committed.load(output, output.with_name(OVERLAY_NAME))
+    except (OSError, TypeError, ValueError) as error:
+        raise CommittedConfigError(error, missing) from error
+    if check and not selected.includes_overlay:
+        raise ConfigDriftError(output, missing)
+    return BuildResult(
+        "committed", output, selected.includes_overlay, selected, missing
     )
-    selected = committed.load(output, output.with_name(OVERLAY_NAME))
-    if not selected.includes_overlay:
-        if check:
-            raise ConfigDriftError(output)
-        _warn(
-            f"{OUTPUT_NAME} does not reflect {OVERLAY_NAME}; regenerate it once "
-            "the shared dictionary can be downloaded"
-        )
-    return BuildResult("committed", output, selected.includes_overlay, selected)
 
 
 def build(
@@ -147,8 +181,9 @@ def build(
 
     When the default source cannot be refreshed and no cached copy exists, an
     existing ``typos.toml`` is used as it stands and is never rewritten. Only
-    a repository without one is generated from the bundled snapshot. Both
-    fallbacks print a warning on standard error.
+    a repository without one is generated from the bundled snapshot. The
+    result of either fallback says why in ``missing``; the command modules
+    publish it through :mod:`typos_config_builder.fallback_reporting`.
 
     Parameters
     ----------
@@ -176,6 +211,9 @@ def build(
     cache.NetworkUnavailableError
         If an explicit HTTPS source cannot be reached and no valid cache can
         serve in its place.
+    CommittedConfigError
+        If the committed configuration or its overlay is unusable when the
+        build has to fall back on it.
     ConfigDriftError
         If check mode finds a missing or stale generated configuration.
     cache.CacheMissingError
@@ -183,8 +221,7 @@ def build(
     FileNotFoundError
         If a local source is absent.
     ValueError
-        If the authority, the overlay, or a committed configuration used as
-        the fallback is invalid or conflicts with policy.
+        If the authority or overlay is invalid or conflicts with policy.
 
     Examples
     --------
@@ -212,18 +249,18 @@ def build(
     except (cache.CacheMissingError, cache.NetworkUnavailableError) as error:
         if not has_committed:
             raise
-        missing = _missing_dictionary(error, offline=offline)
-        return _use_committed(output, check=check, missing=missing)
-    if refresh_result.status == "bootstrap":
-        _warn(
-            f"{_missing_dictionary(offline=offline)} or {OUTPUT_NAME}; using the "
-            "dictionary bundled with this release, which may be out of date"
+        return _use_committed(
+            output,
+            check=check,
+            missing=MissingDictionary(DEFAULT_SOURCE, offline, error),
         )
+    was_bootstrapped = refresh_result.status == "bootstrap"
+    missing = MissingDictionary(DEFAULT_SOURCE, offline) if was_bootstrapped else None
     rendered = render.render(_dictionary(repository))
     is_current = _output_is_current(output, rendered)
     if check and not is_current:
-        raise ConfigDriftError(output)
+        raise ConfigDriftError(output, missing)
     if not is_current:
         cache.atomic_write(output, rendered.encode())
         is_current = True
-    return BuildResult(refresh_result.status, output, is_current)
+    return BuildResult(refresh_result.status, output, is_current, missing=missing)

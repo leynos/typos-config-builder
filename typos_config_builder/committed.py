@@ -46,12 +46,16 @@ def _without_overridden_words(
     The committed file also holds the overlay it was generated with. An entry
     edited since then would otherwise read as a conflict with shared policy.
     """
-    overridden = render.word_mappings(local)
+    # Typos ignores case when it looks a word up, so two spellings of one word
+    # are one entry to it and which decision won would vary between runs.
+    overridden = {word.casefold() for word in render.word_mappings(local)}
     return dc.replace(
         base,
-        accepted=tuple(word for word in base.accepted if word not in overridden),
+        accepted=tuple(
+            word for word in base.accepted if word.casefold() not in overridden
+        ),
         corrections=tuple(
-            item for item in base.corrections if item[0] not in overridden
+            item for item in base.corrections if item[0].casefold() not in overridden
         ),
     )
 
