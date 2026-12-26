@@ -27,9 +27,13 @@ This reference identifies the small set of paths that define the builder.
   no-reparse traversal. `typos_config_builder/phrase_scan_results.py` defines
   the fixed eligibility and read outcomes passed from file selection to phrase
   scanning.
+- `typos_config_builder/committed.py` reads the committed `typos.toml` when the
+  shared dictionary can be neither downloaded nor read from the cache, and
+  applies the current overlay to it. It never writes the tracked file.
 - `typos_config_builder/gate.py` runs the whole gate: generation, the pinned
   Typos binary, and the phrase check. It is the package's only other module
-  that starts a subprocess, and the process it starts is Typos.
+  that starts a subprocess, and the process it starts is Typos. Its option and
+  result types are in `gate_types.py`.
 - Focused unit and command-boundary tests are kept in `tests/`, one module
   per package module (`test_build.py`, `test_http.py`, `test_remote.py`,
   `test_policy.py`, `test_patterns.py`, `test_phrases.py`,
@@ -43,7 +47,8 @@ This reference identifies the small set of paths that define the builder.
   `test_phrase_file_open_windows_native.py` for portable handle and API tests,
   and `test_phrase_file_open_windows_integration.py` for native Windows opens
   run in Windows CI; `test_gate.py`, `test_gate_typos.py` for the Typos
-  invocation contracts, `test_cli.py`), plus shared fixtures in `conftest.py`.
+  invocation contracts, `test_committed_fallback.py` for runs without a
+  dictionary, `test_cli.py`), plus shared fixtures in `conftest.py`.
 - Maintainer guidance, the user contract, design, and decision record belong in
   `docs/`.
 - `pyproject.toml` declares the package, Python requirement, dependencies, and

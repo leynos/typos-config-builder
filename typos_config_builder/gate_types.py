@@ -11,6 +11,8 @@ import dataclasses as dc
 import typing as typ
 
 if typ.TYPE_CHECKING:
+    import pathlib
+
     from typos_config_builder import builder, phrases
 
 #: Scopes a consumer may submit to Typos.
@@ -103,3 +105,20 @@ class GateResult:
         False
         """
         return self.status == 0
+
+
+@dc.dataclass(frozen=True, slots=True)
+class TyposInvocation:
+    """Select how Typos is configured for one run.
+
+    Attributes
+    ----------
+    hidden
+        Check files and directories Typos would otherwise skip as hidden.
+    config
+        Configuration used in place of the repository's ``typos.toml``, or
+        ``None`` to use that file.
+    """
+
+    hidden: bool = False
+    config: pathlib.Path | None = None

@@ -38,6 +38,9 @@ documentation set.
 - [ADR 0003: Select phrase inputs before reading](adrs/adr-0003-select-phrase-inputs-before-reading.md)
   records why the phrase policy is applied to a tracked path before its text is
   read.
+- [ADR 0004: Fall back to the committed configuration](adrs/adr-0004-fall-back-to-the-committed-configuration.md)
+  records what a run checks against when the shared dictionary cannot be
+  downloaded and is not cached.
 
 ## Engineering practice
 

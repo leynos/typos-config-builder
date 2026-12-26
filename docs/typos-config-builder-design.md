@@ -31,13 +31,16 @@ live authority (or bootstrap)
 ```
 
 The refresh stage updates a valid local cache only when the authority is newer,
-or seeds it from the bundled snapshot when no valid cache exists and the
-authority cannot be reached. The merge stage adds non-conflicting
-repository-specific policy, including `ignore` additions and `remove`
-withdrawals. The render stage produces stable TOML. Typos then runs over the
-rendered configuration, and the phrase check enforces the corrections Typos
-cannot express; the gate's exit status is the worst of the two stages, so a
-Typos finding never suppresses a phrase finding.
+or seeds it from the bundled snapshot when no valid cache exists, the authority
+cannot be reached, and the repository has no `typos.toml`. A repository that
+has one skips generation in that case: Typos runs over the committed
+configuration, which is left unchanged
+([ADR 0004](adrs/adr-0004-fall-back-to-the-committed-configuration.md)). The
+merge stage adds non-conflicting repository-specific policy, including `ignore`
+additions and `remove` withdrawals. The render stage produces stable TOML.
+Typos then runs over the rendered configuration, and the phrase check enforces
+the corrections Typos cannot express; the gate's exit status is the worst of
+the two stages, so a Typos finding never suppresses a phrase finding.
 
 The lower-level default command stops after rendering, either writing
 `typos.toml` or, with `--check`, comparing the rendering with the tracked
@@ -92,8 +95,8 @@ rejected alternatives are recorded in
 The package owns:
 
 - shared-dictionary parsing and validation;
-- cache freshness and safe replacement, including the bundled bootstrap
-  fallback;
+- cache freshness and safe replacement, including the committed-configuration
+  and bundled bootstrap fallbacks;
 - non-conflicting local-overlay merging, including pattern withdrawal;
 - deterministic `typos.toml` rendering;
 - drift detection suitable for a consumer quality gate;
@@ -120,11 +123,13 @@ a builder responsibility.
 
 A snapshot of the shared dictionary remains packaged, but only as a bootstrap
 fallback. It seeds the cache when no valid cache exists for the selected
-authority and that authority cannot be reached, including a first offline run.
-A valid cache is never replaced by the snapshot; an unreachable authority with
-a matching cache yields a stale-cache result instead. Bootstrap metadata
-records the selected authority and a `bootstrap` marker, so the next successful
-refresh replaces the snapshot in the ordinary way.
+authority, that authority cannot be reached, and the repository has no
+`typos.toml`. A repository that has one is checked against it instead, because
+the snapshot can be older than the policy the repository last reviewed. A valid
+cache is never replaced by the snapshot; an unreachable authority with a
+matching cache yields a stale-cache result instead. Bootstrap metadata records
+the selected authority and a `bootstrap` marker, so the next successful refresh
+replaces the snapshot in the ordinary way.
 
 Phrase corrections remain in the cached policy for consumer-side enforcement.
 Typos splits punctuation-separated phrases into individual words, so its

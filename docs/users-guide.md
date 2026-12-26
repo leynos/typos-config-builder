@@ -187,9 +187,9 @@ The command uses the current directory as the consumer repository. Pass
 explicit alternative authority.
 
 Use `--offline` to forbid refresh from the configured authority. With the
-default source and no valid cache, the bundled snapshot bootstraps the cache
-instead (see Shared dictionary authority, below); with an explicit `--source`,
-`--offline` requires an already-valid cache.
+default source and no valid cache, the run falls back to the committed
+`typos.toml` (see When the dictionary cannot be downloaded, below); with an
+explicit `--source`, `--offline` requires an already-valid cache.
 
 ## Shared dictionary authority
 
@@ -211,14 +211,49 @@ rejected with an error before any parsing or validation, and the cache is left
 untouched, so a misrouted or hostile response cannot exhaust memory or replace
 shared policy.
 
-The package still ships a snapshot of the shared dictionary, but only as a
-bootstrap fallback. The builder writes that snapshot to the cache when, and
-only when, there is no valid cache for the selected authority and the authority
-cannot be reached, including a first `--offline` run. The decision is logged at
-warning level and the refresh status is reported as `bootstrap`. A valid cache
-is never replaced by the snapshot: when the authority is unreachable and the
-cache matches the selected source, the run reports `stale-cache` and keeps the
-cached policy.
+### When the dictionary cannot be downloaded
+
+A connection failure, HTTP 429 or a temporary server status, or `--offline`
+leaves a run without a fresh dictionary. The run then uses the first of these
+that exists, and names its choice in the status line:
+
+| Status        | Policy used                                     | `typos.toml`                |
+| ------------- | ----------------------------------------------- | --------------------------- |
+| `stale-cache` | The cached copy of the dictionary.              | Regenerated from that copy. |
+| `committed`   | The `typos.toml` already in the repository.     | Left unchanged.             |
+| `bootstrap`   | The snapshot of the dictionary in this package. | Created for the first time. |
+
+With `--offline`, a run that uses the cached copy reports `offline-cache`.
+
+The `committed` and `bootstrap` fallbacks each print a `warning: ...` line on
+standard error, before any finding. The line names the dictionary that could
+not be downloaded and, for `committed`, the reason. They apply to the default
+source only: an explicit `--source` that cannot be reached and has no cached
+copy fails with exit code 1. Any other HTTP error, such as 404, also fails with
+exit code 1, because it means that the authority is wrong rather than briefly
+unavailable.
+
+In a `committed` run:
+
+- Exit codes keep their meaning. A word that the committed configuration
+  rejects still fails the gate with exit code 2.
+- `typos.local.toml` still applies. If it has changed since `typos.toml` was
+  generated, the gate checks with both together, using a temporary
+  configuration, and a second warning asks for `typos.toml` to be regenerated
+  later. An entry deleted from the overlay stays in force until then, because
+  the committed file does not record where an entry came from.
+- The shared phrase corrections are not checked, because `typos.toml` does not
+  hold them. Phrase corrections in `typos.local.toml` are.
+- No cache is written, so a separate `check-phrases` run still reports the
+  missing cache with exit code 1.
+- `--check` reports drift only when `typos.toml` does not reflect
+  `typos.local.toml`.
+- A `typos.toml` that cannot be read as a Typos configuration fails the run
+  with exit code 1 and is not replaced.
+
+A `typos.toml` that exists but is not yet committed is treated in the same way.
+A cache that an earlier run seeded from the packaged snapshot does not count as
+a cached copy once the repository has a `typos.toml`.
 
 ## Check for drift
 
@@ -317,9 +352,9 @@ The CLI performs a small, ordered workflow:
 
 The refresh operation preserves a valid cache when the configured authority is
 temporarily unavailable. With the default source, a run that has no valid cache
-and cannot reach the authority falls back to the bundled snapshot, so shared
-policy can always be established; an explicit `--source` has no such fallback
-and fails instead.
+and cannot reach the authority uses the committed `typos.toml` unchanged, or
+the bundled snapshot when the repository has no `typos.toml`; an explicit
+`--source` has no such fallback and fails instead.
 
 The `gate` command performs the same workflow in write mode and then runs the
 pinned Typos binary and the phrase check, so a consumer needs no separate Typos
