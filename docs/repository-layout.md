@@ -30,7 +30,8 @@ This reference identifies the small set of paths that define the builder.
 - `typos_config_builder/committed.py` reads the committed `typos.toml` when the
   shared dictionary can be neither downloaded nor read from the cache, and
   applies the current overlay to it. It never writes the tracked file.
-  `fallback_reporting.py` prints the warnings for such a run.
+  `fallback_reporting.py` prints the warnings for such a run, and
+  `generated.py` rejects a file holding settings that generation never writes.
 - `typos_config_builder/gate.py` runs the whole gate: generation, the pinned
   Typos binary, and the phrase check. It is the package's only other module
   that starts a subprocess, and the process it starts is Typos. Its option and

@@ -6,6 +6,7 @@ import dataclasses as dc
 import tomllib
 import typing as typ
 
+from typos_config_builder import generated
 from typos_config_builder import patterns as pattern_policy
 
 if typ.TYPE_CHECKING:
@@ -13,9 +14,6 @@ if typ.TYPE_CHECKING:
     import pathlib
 
 SCHEMA_VERSION = 1
-#: Fixed values every generated configuration carries.
-GENERATED_LOCALE = "en-gb"
-MARKDOWN_GLOBS = ("*.md",)
 REQUIRED_FIELDS = (
     ("oxford", "stems"),
     ("words", "accepted"),
@@ -182,18 +180,7 @@ def load(path: pathlib.Path, *, sparse: bool = False) -> Dictionary:
     return _from_text(path.read_text(encoding="utf-8"), sparse=sparse)
 
 
-def _require_generated(
-    table: cabc.Mapping[str, object], key: str, expected: object
-) -> None:
-    """Reject a fixed setting that generation could not have written."""
-    # Rendering the policy again would replace the value, so accepting another
-    # one would hide a broken or hand-edited file.
-    if table.get(key, expected) != expected:
-        message = f"{key!r} must be {expected!r}, found {table[key]!r}"
-        raise ValueError(message)
-
-
-def load_generated(path: pathlib.Path) -> Dictionary:
+def load_generated(path: pathlib.Path, shape: cabc.Mapping[str, object]) -> Dictionary:
     """Recover policy from a generated ``typos.toml``.
 
     Generation expands stems into words and keeps no phrase corrections, so
@@ -203,6 +190,8 @@ def load_generated(path: pathlib.Path) -> Dictionary:
     ----------
     path
         Generated Typos configuration to read.
+    shape
+        What the renderer writes, as ``render.generated_shape`` returns it.
 
     Returns
     -------
@@ -216,19 +205,20 @@ def load_generated(path: pathlib.Path) -> Dictionary:
     TypeError
         If a recognized field does not have its generated shape.
     ValueError
-        If the configuration is not UTF-8 TOML, changes a value that
-        generation fixes, or holds an unsafe pattern.
+        If the configuration is not UTF-8 TOML, holds a key generation never
+        writes, changes a value it fixes, or holds an unsafe pattern.
 
     Examples
     --------
-    >>> load_generated(pathlib.Path("typos.toml")).stems  # doctest: +SKIP
+    >>> load_generated(pathlib.Path("typos.toml"), {}).stems  # doctest: +SKIP
     ()
     """
     document = tomllib.loads(path.read_text(encoding="utf-8"))
+    generated.require_keys(document, shape)
     default = _table(document, "default")
     markdown = _table(_table(document, "type"), "markdown")
-    _require_generated(default, "locale", GENERATED_LOCALE)
-    _require_generated(markdown, "extend-glob", list(MARKDOWN_GLOBS))
+    generated.require_value(default, "locale", generated.LOCALE)
+    generated.require_value(markdown, "extend-glob", list(generated.MARKDOWN_GLOBS))
     words = _string_mapping(default, "extend-words", description="extend-words")
     ignore_patterns = _string_list(default, "extend-ignore-re")
     markdown_patterns = _string_list(markdown, "extend-ignore-re")

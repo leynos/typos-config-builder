@@ -7,6 +7,7 @@ defect these contracts guard against was a false finding from Typos itself.
 
 from __future__ import annotations
 
+import contextlib
 import http.client
 import typing as typ
 import urllib.error
@@ -284,6 +285,28 @@ def test_an_unusable_committed_configuration_fails_without_a_rewrite(
     assert "download failed" in captured.err
     assert "error: committed configuration" in captured.err
     assert output.read_bytes() == content
+
+
+@pytest.mark.parametrize(
+    ("files_table", "unknown"),
+    [
+        ("[policy]\n[files]\n", "'policy'"),
+        ("[files]\nignore-hidden = 3\n", "'files.ignore-hidden'"),
+        ("[files]\n", None),
+    ],
+    ids=["top-level", "nested", "as-generated"],
+)
+def test_only_settings_generation_writes_are_accepted(
+    repository: pathlib.Path, files_table: str, unknown: str | None
+) -> None:
+    """A setting the rebuilt configuration would drop is refused, not ignored."""
+    output = repository / builder.OUTPUT_NAME
+    written = render.render(policy.Dictionary(markdown_patterns=("x+",)))
+    output.write_text(written.replace("[files]\n", files_table), encoding="utf-8")
+    refused = pytest.raises(ValueError, match=unknown) if unknown else None
+
+    with refused or contextlib.nullcontext():
+        committed.load(output, repository / "absent.toml")
 
 
 @pytest.mark.usefixtures("opener")

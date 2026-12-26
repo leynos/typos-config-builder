@@ -70,9 +70,9 @@ The package keeps a small, acyclic dependency graph:
   helpers belong in `remote.py` rather than being imported back out of
   `http.py`.
 
-`patterns` imports nothing else from the package. `policy` imports only
-`patterns`, and `render` imports only `policy`, so lower-level modules can
-depend on any of them without risking a cycle.
+`patterns` and `generated` import nothing else from the package. `policy`
+imports only those two, and `render` imports only `policy` and `generated`, so
+lower-level modules can depend on any of them without risking a cycle.
 
 ### Subprocess owners
 
@@ -126,12 +126,15 @@ never downloaded.
 the overlay decides are dropped from the committed side first: the committed
 file also contains the overlay it was generated with, so an entry edited since
 then would look like a conflict with shared policy. That match ignores case, as
-Typos does. `load_generated` rejects a locale or Markdown glob that generation
-could not have written, because rendering again would hide the change. When the
-overlay adds nothing, Typos reads the tracked file itself. When it does,
-`committed.configuration` writes the combined policy to a temporary directory
-and `gate` passes it with `--isolated`, without which Typos would layer the
-tracked file beneath it and restore patterns the overlay withdraws.
+Typos does. `load_generated` rejects a key, locale, or Markdown glob that
+generation could not have written, because rendering again would hide the
+change. The permitted keys come from `render.generated_shape`, which parses the
+renderer's own output, so a setting added to the renderer needs no second list;
+an optional table must be switched on there. When the overlay adds nothing,
+Typos reads the tracked file itself. When it does, `committed.configuration`
+writes the combined policy to a temporary directory and `gate` passes it with
+`--isolated`, without which Typos would layer the tracked file beneath it and
+restore patterns the overlay withdraws.
 
 Tests inject a failure by replacing `remote._HTTPS_OPENER`; they never depend
 on a real outage.

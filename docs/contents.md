@@ -19,6 +19,8 @@ documentation set.
 - [Migration guide for 0.1.4](migration-guide-0-1-4.md) explains how a
   consumer adopts the containment and size bounds the phrase check now applies,
   and the fixed skip and failure metrics it publishes.
+- [Migration guide for 0.1.5](migration-guide-0-1-5.md) explains what a gate
+  run now does when the shared dictionary cannot be downloaded.
 - [AGENTS.md spelling block](agents-md-spelling.md) holds the canonical text
   every consumer copies into its `AGENTS.md` to document the gate.
 - [Repository layout](repository-layout.md) maps the package, tests,

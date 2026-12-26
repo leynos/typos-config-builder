@@ -90,7 +90,7 @@ def load(output: pathlib.Path, overlay: pathlib.Path) -> CommittedPolicy:
     True
     """
     try:
-        base = policy.load_generated(output)
+        base = policy.load_generated(output, render.generated_shape())
     except (TypeError, ValueError) as error:
         message = f"committed configuration {output} cannot be used: {error}"
         raise ValueError(message) from error

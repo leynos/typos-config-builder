@@ -6,10 +6,11 @@ import json
 import tomllib
 import typing as typ
 
-from typos_config_builder.policy import GENERATED_LOCALE, MARKDOWN_GLOBS
+from typos_config_builder import generated
+from typos_config_builder.policy import Dictionary
 
 if typ.TYPE_CHECKING:
-    from typos_config_builder.policy import Dictionary
+    import collections.abc as cabc
 
 SUFFIX_PAIRS = (
     ("isably", "izably"),
@@ -90,7 +91,7 @@ def _markdown_section(patterns: tuple[str, ...]) -> list[str]:
         return []
     return [
         "[type.markdown]",
-        *_array("extend-glob", MARKDOWN_GLOBS),
+        *_array("extend-glob", generated.MARKDOWN_GLOBS),
         *_array("extend-ignore-re", patterns),
         "",
     ]
@@ -130,7 +131,7 @@ def render(dictionary: Dictionary) -> str:
         *_array("extend-exclude", dictionary.excluded_files),
         "",
         "[default]",
-        f"locale = {_string(GENERATED_LOCALE)}",
+        f"locale = {_string(generated.LOCALE)}",
         *_array("extend-ignore-re", dictionary.ignore_patterns),
         "",
         *_markdown_section(dictionary.markdown_patterns),
@@ -143,3 +144,20 @@ def render(dictionary: Dictionary) -> str:
     rendered = "\n".join(lines) + "\n"
     tomllib.loads(rendered)
     return rendered
+
+
+def generated_shape() -> cabc.Mapping[str, object]:
+    """Return every table and key a generated configuration can hold.
+
+    Returns
+    -------
+    collections.abc.Mapping[str, object]
+        Parsed output of the renderer with every optional table present.
+
+    Examples
+    --------
+    >>> sorted(generated_shape())
+    ['default', 'files', 'type']
+    """
+    # The Markdown table is the only one the renderer can omit.
+    return tomllib.loads(render(Dictionary(markdown_patterns=("example",))))
