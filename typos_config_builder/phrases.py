@@ -51,6 +51,7 @@ __all__ = [
     "find_phrases",
     "load_policy",
     "mask",
+    "policy_from",
     "scan_text",
 ]
 
@@ -217,6 +218,31 @@ class PhraseScanError(Exception):
         super().__init__(f"tracked file could not be scanned: {path}")
 
 
+def policy_from(dictionary: policy_document.Dictionary) -> PhrasePolicy:
+    """Select the parts of merged policy the phrase scanner consumes.
+
+    Parameters
+    ----------
+    dictionary
+        Merged spelling policy.
+
+    Returns
+    -------
+    PhrasePolicy
+        Its phrase corrections, ignore patterns, and exclusions.
+
+    Examples
+    --------
+    >>> policy_from(policy_document.Dictionary()).phrase_corrections
+    ()
+    """
+    return PhrasePolicy(
+        phrase_corrections=dictionary.phrase_corrections,
+        ignore_patterns=dictionary.ignore_patterns,
+        excluded_files=dictionary.excluded_files,
+    )
+
+
 def load_policy(repository: pathlib.Path) -> PhrasePolicy:
     """Load merged shared and overlay policy for phrase checking.
 
@@ -258,11 +284,7 @@ def load_policy(repository: pathlib.Path) -> PhrasePolicy:
         dictionary = policy_document.merge(
             dictionary, policy_document.load(overlay, sparse=True)
         )
-    return PhrasePolicy(
-        phrase_corrections=dictionary.phrase_corrections,
-        ignore_patterns=dictionary.ignore_patterns,
-        excluded_files=dictionary.excluded_files,
-    )
+    return policy_from(dictionary)
 
 
 def find_phrases(source: TrackedTextSource, policy: PhrasePolicy) -> PhraseScanResult:

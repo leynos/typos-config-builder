@@ -23,8 +23,31 @@ SUFFIX_PAIRS = (
 )
 
 
-def _word_mappings(dictionary: Dictionary) -> dict[str, str]:
-    """Expand Oxford stems and explicit entries into sorted mappings."""
+def word_mappings(dictionary: Dictionary) -> dict[str, str]:
+    """Expand Oxford stems and explicit entries into sorted mappings.
+
+    Parameters
+    ----------
+    dictionary
+        Normalized spelling policy to expand.
+
+    Returns
+    -------
+    dict[str, str]
+        Every word the policy decides, mapped to itself when it is accepted
+        and to its replacement when it is not.
+
+    Raises
+    ------
+    ValueError
+        If two entries give one word different replacements.
+
+    Examples
+    --------
+    >>> from typos_config_builder.policy import Dictionary
+    >>> word_mappings(Dictionary(accepted=("oxendict",)))
+    {'oxendict': 'oxendict'}
+    """
     mappings = {word: word for word in dictionary.accepted}
 
     def add(word: str, correction: str) -> None:
@@ -113,7 +136,7 @@ def render(dictionary: Dictionary) -> str:
     ]
     lines.extend(
         f"{_string(word)} = {_string(correction)}"
-        for word, correction in _word_mappings(dictionary).items()
+        for word, correction in word_mappings(dictionary).items()
     )
     rendered = "\n".join(lines) + "\n"
     tomllib.loads(rendered)

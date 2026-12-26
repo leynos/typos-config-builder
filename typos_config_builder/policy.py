@@ -179,6 +179,53 @@ def load(path: pathlib.Path, *, sparse: bool = False) -> Dictionary:
     return _from_text(path.read_text(encoding="utf-8"), sparse=sparse)
 
 
+def load_generated(path: pathlib.Path) -> Dictionary:
+    """Recover policy from a generated ``typos.toml``.
+
+    Generation expands stems into words and keeps no phrase corrections, so
+    the result has neither; rendering it again gives the same configuration.
+
+    Parameters
+    ----------
+    path
+        Generated Typos configuration to read.
+
+    Returns
+    -------
+    Dictionary
+        Accepted words, corrections, ignore patterns, and exclusions.
+
+    Raises
+    ------
+    OSError
+        If the configuration cannot be read.
+    TypeError
+        If a recognized field does not have its generated shape.
+    ValueError
+        If the configuration is not UTF-8 TOML or holds an unsafe pattern.
+
+    Examples
+    --------
+    >>> load_generated(pathlib.Path("typos.toml")).stems  # doctest: +SKIP
+    ()
+    """
+    document = tomllib.loads(path.read_text(encoding="utf-8"))
+    default = _table(document, "default")
+    markdown = _table(_table(document, "type"), "markdown")
+    words = _string_mapping(default, "extend-words", description="extend-words")
+    ignore_patterns = _string_list(default, "extend-ignore-re")
+    markdown_patterns = _string_list(markdown, "extend-ignore-re")
+    for pattern in (*ignore_patterns, *markdown_patterns):
+        pattern_policy.compile_pattern(pattern)
+    return Dictionary(
+        accepted=tuple(word for word, correction in words if word == correction),
+        corrections=tuple(item for item in words if item[0] != item[1]),
+        ignore_patterns=ignore_patterns,
+        markdown_patterns=markdown_patterns,
+        excluded_files=_string_list(_table(document, "files"), "extend-exclude"),
+    )
+
+
 def validate_bytes(content: bytes) -> None:
     """Reject bytes that are not a complete shared authority.
 

@@ -140,6 +140,10 @@ class NetworkUnavailableError(OSError):
     """Report that an HTTPS authority could not be reached."""
 
 
+class CacheMissingError(FileNotFoundError):
+    """Report that an offline run has no usable cached dictionary."""
+
+
 class InsecureSourceError(ValueError):
     """Report an authority or redirect that does not use HTTPS."""
 
@@ -313,9 +317,10 @@ def refresh(
 
     Raises
     ------
+    CacheMissingError
+        If offline mode has no valid cache and no snapshot is configured.
     FileNotFoundError
-        If offline mode has no valid cache and no snapshot is configured, or
-        a local source is absent.
+        If a local source is absent.
     InsecureSourceError
         If an authority or redirect does not use HTTPS.
     NetworkUnavailableError

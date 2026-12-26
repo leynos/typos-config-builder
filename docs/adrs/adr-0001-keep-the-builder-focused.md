@@ -2,7 +2,9 @@
 
 ## Status
 
-Accepted, 2026-07-14; amended 2026-09-14.
+Accepted, 2026-07-14; amended 2026-09-14. The bundled fallback in the amendment
+is narrowed by
+[ADR 0004](adr-0004-fall-back-to-the-committed-configuration.md), 2026-12-25.
 
 ## Context
 

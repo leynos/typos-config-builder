@@ -12,7 +12,6 @@ other in the same run. The gate reports the worst exit code of every stage.
 
 from __future__ import annotations
 
-import dataclasses as dc
 import os
 import pathlib
 
@@ -22,22 +21,46 @@ import subprocess  # ruff: ignore[suspicious-subprocess-import]
 import sys
 import typing as typ
 
-from typos_config_builder import builder, phrase_scan_reporting, phrases, phrases_files
+from typos_config_builder import (
+    builder,
+    committed,
+    phrase_scan_reporting,
+    phrases,
+    phrases_files,
+)
+from typos_config_builder.gate_types import (
+    FINDINGS_EXIT,
+    GateOptions,
+    GateResult,
+    Scope,
+    TyposInvocation,
+)
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
 
-#: Scopes a consumer may submit to Typos.
-Scope = typ.Literal["markdown", "all"]
+# The option and result types are re-exported so callers keep one import site.
+__all__ = [
+    "COMMAND_BUDGET_BYTES",
+    "FINDINGS_EXIT",
+    "GateOptions",
+    "GateResult",
+    "Scope",
+    "TyposFailedError",
+    "TyposInvocation",
+    "TyposRunner",
+    "TyposUnavailableError",
+    "gate",
+    "run_typos",
+    "select_files",
+    "typos_executable",
+]
 
 #: Upper bound on the bytes one Typos command line may occupy. Paths vary
 #: enormously in length, so a byte budget bounds the command where a path count
 #: cannot. The figure sits well inside the smallest limit the supported
 #: platforms impose, leaving room for the environment the process inherits.
 COMMAND_BUDGET_BYTES = 30000
-
-#: Exit code Typos and this gate use to report findings.
-FINDINGS_EXIT = 2
 
 _MARKDOWN_SUFFIX = ".md"
 
@@ -69,91 +92,6 @@ class TyposUnavailableError(RuntimeError):
 # reports it as one concise line rather than a traceback.
 class TyposFailedError(OSError):
     """Report that a Typos invocation did not run to completion."""
-
-
-@dc.dataclass(frozen=True, slots=True)
-class GateOptions:
-    """Select the authority, cache policy, and scope for one gate run.
-
-    Grouping the three settings keeps :func:`gate` within the repository's
-    argument-count limit and gives callers one value to pass on.
-
-    Attributes
-    ----------
-    source
-        Local path or HTTPS authority. The live shared dictionary is used by
-        default.
-    offline
-        Require an already-valid local cache when true.
-    scope
-        ``markdown`` submits tracked Markdown only; ``all`` submits every
-        tracked path and searches hidden files.
-    """
-
-    source: str | None = None
-    offline: bool = False
-    scope: Scope = "markdown"
-
-
-@dc.dataclass(frozen=True, slots=True)
-class GateResult:
-    """Describe the outcome of every gate stage.
-
-    Attributes
-    ----------
-    build
-        Cache status and generated-configuration state.
-    typos_exit
-        Worst exit code reported by the Typos stage.
-    phrase_findings
-        Prohibited phrases found in tracked text.
-    """
-
-    build: builder.BuildResult
-    typos_exit: int
-    phrase_findings: tuple[phrases.PhraseFinding, ...]
-
-    @property
-    def status(self) -> int:
-        """Worst exit code observed across the gate's stages.
-
-        Returns
-        -------
-        int
-            Zero when every stage passed, otherwise the worst stage's code.
-
-        Examples
-        --------
-        >>> result = GateResult(
-        ...     builder.BuildResult("current", pathlib.Path("typos.toml"), True),
-        ...     0,
-        ...     (),
-        ... )
-        >>> result.status
-        0
-        """
-        return max(self.typos_exit, FINDINGS_EXIT if self.phrase_findings else 0)
-
-    @property
-    def is_clean(self) -> bool:
-        """Whether every gate stage passed.
-
-        Returns
-        -------
-        bool
-            True when no stage reported a finding or a failure.
-
-        Examples
-        --------
-        >>> result = GateResult(
-        ...     builder.BuildResult("current", pathlib.Path("typos.toml"), True),
-        ...     2,
-        ...     (),
-        ... )
-        >>> result.is_clean
-        False
-        """
-        return self.status == 0
 
 
 def select_files(
@@ -250,8 +188,8 @@ def _chunks(
 def run_typos(
     repository: pathlib.Path,
     files: cabc.Sequence[pathlib.Path],
+    invocation: TyposInvocation,
     *,
-    hidden: bool,
     runner: TyposRunner = subprocess.run,
 ) -> int:
     """Run the pinned Typos binary over the selected tracked files.
@@ -264,8 +202,8 @@ def run_typos(
     files
         Repository-relative paths to check. An empty selection is a success
         without starting a process.
-    hidden
-        Check files and directories Typos would otherwise skip as hidden.
+    invocation
+        Configuration to use and whether to check hidden paths.
     runner
         Seam standing in for :func:`subprocess.run`.
 
@@ -284,18 +222,18 @@ def run_typos(
 
     Examples
     --------
-    >>> run_typos(pathlib.Path("."), (), hidden=False)
+    >>> run_typos(pathlib.Path("."), (), TyposInvocation())
     0
     """
     if not files:
         return 0
-    command = [
-        str(typos_executable()),
-        "--config",
-        builder.OUTPUT_NAME,
-        "--force-exclude",
-    ]
-    if hidden:
+    config = invocation.config or builder.OUTPUT_NAME
+    command = [str(typos_executable()), "--config", str(config), "--force-exclude"]
+    if invocation.config is not None:
+        # Typos would otherwise layer the repository's own typos.toml beneath
+        # the replacement and restore the patterns its overlay withdraws.
+        command.append("--isolated")
+    if invocation.hidden:
         command.append("--hidden")
     # Everything after the separator is a path, so a tracked file whose name
     # begins with a dash is checked rather than read as an option.
@@ -324,6 +262,15 @@ def run_typos(
     return worst
 
 
+def _phrase_policy(
+    repository: pathlib.Path, build_result: builder.BuildResult
+) -> phrases.PhrasePolicy:
+    """Take phrase policy from the cache, or from the fallback without one."""
+    if build_result.fallback is None:
+        return phrases.load_policy(repository)
+    return phrases.policy_from(build_result.fallback.dictionary)
+
+
 def gate(
     repository: pathlib.Path,
     options: GateOptions | None = None,
@@ -334,7 +281,9 @@ def gate(
 
     The builder always runs in write mode. With a live shared dictionary a
     tracked ``typos.toml`` drifts whenever estate policy changes, so failing
-    on that drift would fail every consumer on every dictionary edit.
+    on that drift would fail every consumer on every dictionary edit. When the
+    dictionary cannot be downloaded and is not cached, the gate checks against
+    the committed ``typos.toml`` instead and leaves it unchanged.
 
     Only tracked paths naming files inside the worktree are submitted to
     Typos, so no symlink can take the check outside the repository.
@@ -385,15 +334,16 @@ def gate(
     submitted = phrases_files.select_scannable(
         repository, select_files(tracked, selected.scope)
     )
-    typos_exit = run_typos(
-        repository,
-        submitted,
-        hidden=selected.scope == "all",
-        runner=runner,
-    )
+    with committed.configuration(build_result.fallback) as config:
+        typos_exit = run_typos(
+            repository,
+            submitted,
+            TyposInvocation(hidden=selected.scope == "all", config=config),
+            runner=runner,
+        )
     # The phrase stage runs regardless of the Typos outcome, so one run
     # reports every class of finding.
     scan = phrase_scan_reporting.find_and_publish(
-        repository, phrases.load_policy(repository)
+        repository, _phrase_policy(repository, build_result)
     )
     return GateResult(build_result, typos_exit, scan.findings)

@@ -103,13 +103,13 @@ def _refresh_offline(
         context.options.metadata,
         cache_support.read_metadata(context.options.metadata),
     )
-    if not remote.cache_matches_saved_identity(state, context.validate):
+    if not remote.cache_can_stand_in(state, context):
         bootstrapped = remote.bootstrap_or_none(
             state, context, error_class="offline-no-cache"
         )
         if bootstrapped is None:
             message = f"no cached shared dictionary at {cache}"
-            raise FileNotFoundError(message)
+            raise cache_support.CacheMissingError(message)
         return bootstrapped
     remote.log_decision("offline-cache", "cache")
     return cache_support.RefreshResult("offline-cache", cache)
@@ -141,9 +141,10 @@ def refresh(
 
     Raises
     ------
+    CacheMissingError
+        If offline mode has no valid cache and no snapshot is configured.
     FileNotFoundError
-        If offline mode has no valid cache and no snapshot is configured, or
-        a local source is absent.
+        If a local source is absent.
 
     Examples
     --------

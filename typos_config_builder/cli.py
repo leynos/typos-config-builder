@@ -92,8 +92,9 @@ def run(
         origin's ``main`` branch is used by default.
     offline
         Forbid refresh from the authority. With the default source and no
-        valid cache, the bundled snapshot is used instead; with an explicit
-        source, a valid cache is required.
+        valid cache, an existing typos.toml is used unchanged, or the bundled
+        snapshot when there is none; with an explicit source, a valid cache
+        is required.
     check
         Report generated-config drift without writing output when true.
 
@@ -172,8 +173,9 @@ def gate(
         default.
     offline
         Forbid refresh from the authority. With the default source and no
-        valid cache, the bundled snapshot is used instead; with an explicit
-        source, a valid cache is required.
+        valid cache, an existing typos.toml is used unchanged, or the bundled
+        snapshot when there is none; with an explicit source, a valid cache
+        is required.
     scope
         Check tracked Markdown only, or every tracked file.
 
