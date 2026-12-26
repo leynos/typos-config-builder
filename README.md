@@ -12,9 +12,11 @@ enforces the shared phrase corrections Typos cannot express.
 
 The default authority is the live shared dictionary on the `main` branch of
 `leynos/agent-helper-scripts`, so an edit to that dictionary reaches every
-consumer on its next run without any consumer change. The packaged snapshot of
-the dictionary is a bootstrap fallback only: it seeds the cache when no valid
-cache exists and the authority cannot be reached.
+consumer on its next run without any consumer change. When the dictionary
+cannot be downloaded and there is no cached copy, the gate checks against the
+committed `typos.toml` and prints a warning. The packaged snapshot of the
+dictionary is used only for a first run in a repository that has no
+`typos.toml` yet.
 
 Until the package has a registry release, consumers should pin an exact Git tag
 so that an update is an explicit policy change:

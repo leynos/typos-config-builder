@@ -19,6 +19,8 @@ documentation set.
 - [Migration guide for 0.1.4](migration-guide-0-1-4.md) explains how a
   consumer adopts the containment and size bounds the phrase check now applies,
   and the fixed skip and failure metrics it publishes.
+- [Migration guide for 0.1.5](migration-guide-0-1-5.md) explains what a gate
+  run now does when the shared dictionary cannot be downloaded.
 - [AGENTS.md spelling block](agents-md-spelling.md) holds the canonical text
   every consumer copies into its `AGENTS.md` to document the gate.
 - [Repository layout](repository-layout.md) maps the package, tests,
@@ -38,6 +40,9 @@ documentation set.
 - [ADR 0003: Select phrase inputs before reading](adrs/adr-0003-select-phrase-inputs-before-reading.md)
   records why the phrase policy is applied to a tracked path before its text is
   read.
+- [ADR 0004: Fall back to the committed configuration](adrs/adr-0004-fall-back-to-the-committed-configuration.md)
+  records what a run checks against when the shared dictionary cannot be
+  downloaded and is not cached.
 
 ## Engineering practice
 

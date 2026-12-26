@@ -13,9 +13,9 @@ import typing as typ
 import cyclopts
 from cyclopts import App, Parameter
 
+from typos_config_builder import fallback_reporting, phrase_scan_reporting, phrases
 from typos_config_builder import gate as gating
-from typos_config_builder import phrase_scan_reporting, phrases
-from typos_config_builder.builder import ConfigDriftError, build
+from typos_config_builder.builder import ConfigBuilderError, ConfigDriftError, build
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -24,7 +24,7 @@ app = App(config=cyclopts.config.Env("TYPOS_CONFIG_BUILDER_", command=False))
 
 #: Failures every command reports as one concise line rather than a traceback.
 EXPECTED_FAILURES = (
-    ConfigDriftError,
+    ConfigBuilderError,
     OSError,
     ValueError,
     gating.TyposUnavailableError,
@@ -51,6 +51,8 @@ def _exit_with_error(error: Exception) -> typ.NoReturn:
     --------
     >>> _exit_with_error(ValueError("authority is invalid"))  # doctest: +SKIP
     """
+    if isinstance(error, ConfigBuilderError):
+        fallback_reporting.publish_failure(error)
     if isinstance(error, ConfigDriftError):
         print(f"drift: {error.output}", file=sys.stderr)
     else:
@@ -92,8 +94,9 @@ def run(
         origin's ``main`` branch is used by default.
     offline
         Forbid refresh from the authority. With the default source and no
-        valid cache, the bundled snapshot is used instead; with an explicit
-        source, a valid cache is required.
+        valid cache, an existing typos.toml is used unchanged, or the bundled
+        snapshot when there is none; with an explicit source, a valid cache
+        is required.
     check
         Report generated-config drift without writing output when true.
 
@@ -111,6 +114,7 @@ def run(
         result = build(repository, source, offline=offline, check=check)
     except EXPECTED_FAILURES as error:
         _exit_with_error(error)
+    fallback_reporting.publish(result)
     print(f"{result.refresh_status}: {result.output}")
 
 
@@ -172,8 +176,9 @@ def gate(
         default.
     offline
         Forbid refresh from the authority. With the default source and no
-        valid cache, the bundled snapshot is used instead; with an explicit
-        source, a valid cache is required.
+        valid cache, an existing typos.toml is used unchanged, or the bundled
+        snapshot when there is none; with an explicit source, a valid cache
+        is required.
     scope
         Check tracked Markdown only, or every tracked file.
 

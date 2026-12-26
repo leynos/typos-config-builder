@@ -164,6 +164,18 @@ def cache_matches_saved_identity(
     )
 
 
+def cache_can_stand_in(state: RemoteRequestState, context: RefreshContext) -> bool:
+    """Report whether the cache may serve while its authority is out of reach.
+
+    A cache seeded from the packaged snapshot was never downloaded, so it
+    serves only a caller that would accept that snapshot anyway.
+    """
+    is_snapshot = state.saved.get("bootstrap") is True
+    if is_snapshot and context.options.bootstrap is None:
+        return False
+    return cache_matches_saved_identity(state, context.validate)
+
+
 def _conditional_headers(saved: cabc.Mapping[str, object]) -> dict[str, str]:
     """Build HTTP validators for the selected authority."""
     headers: dict[str, str] = {}
@@ -263,7 +275,7 @@ def stale_cache_or_raise(
     context: RefreshContext,
 ) -> cache_support.RefreshResult:
     """Return a source-scoped stale cache or propagate connectivity loss."""
-    if cache_matches_saved_identity(state, context.validate):
+    if cache_can_stand_in(state, context):
         log_decision(
             "stale-cache",
             "https",
@@ -314,6 +326,7 @@ def _http_error_result(
     if error.code in TRANSIENT_HTTP_STATUSES:
         message = "shared dictionary authority returned a transient HTTP status"
         unavailable = cache_support.NetworkUnavailableError(message)
+        unavailable.__cause__ = error
         return stale_cache_or_raise(state, unavailable, context)
     raise error
 
@@ -366,9 +379,10 @@ def refresh_https(
         response_context = open_remote(request, timeout=30.0)
     except urllib.error.HTTPError as error:
         return _http_error_result(state, error, context)
-    except http.client.HTTPException, OSError:
+    except (http.client.HTTPException, OSError) as error:
         message = f"shared dictionary authority is unavailable: {source}"
         unavailable = cache_support.NetworkUnavailableError(message)
+        unavailable.__cause__ = error
         return stale_cache_or_raise(state, unavailable, context)
     with response_context as response:
         try:

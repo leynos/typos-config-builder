@@ -6,8 +6,11 @@ import json
 import tomllib
 import typing as typ
 
+from typos_config_builder import generated
+from typos_config_builder.policy import Dictionary
+
 if typ.TYPE_CHECKING:
-    from typos_config_builder.policy import Dictionary
+    import collections.abc as cabc
 
 SUFFIX_PAIRS = (
     ("isably", "izably"),
@@ -23,8 +26,31 @@ SUFFIX_PAIRS = (
 )
 
 
-def _word_mappings(dictionary: Dictionary) -> dict[str, str]:
-    """Expand Oxford stems and explicit entries into sorted mappings."""
+def word_mappings(dictionary: Dictionary) -> dict[str, str]:
+    """Expand Oxford stems and explicit entries into sorted mappings.
+
+    Parameters
+    ----------
+    dictionary
+        Normalized spelling policy to expand.
+
+    Returns
+    -------
+    dict[str, str]
+        Every word the policy decides, mapped to itself when it is accepted
+        and to its replacement when it is not.
+
+    Raises
+    ------
+    ValueError
+        If two entries give one word different replacements.
+
+    Examples
+    --------
+    >>> from typos_config_builder.policy import Dictionary
+    >>> word_mappings(Dictionary(accepted=("oxendict",)))
+    {'oxendict': 'oxendict'}
+    """
     mappings = {word: word for word in dictionary.accepted}
 
     def add(word: str, correction: str) -> None:
@@ -65,7 +91,7 @@ def _markdown_section(patterns: tuple[str, ...]) -> list[str]:
         return []
     return [
         "[type.markdown]",
-        *_array("extend-glob", ("*.md",)),
+        *_array("extend-glob", generated.MARKDOWN_GLOBS),
         *_array("extend-ignore-re", patterns),
         "",
     ]
@@ -105,7 +131,7 @@ def render(dictionary: Dictionary) -> str:
         *_array("extend-exclude", dictionary.excluded_files),
         "",
         "[default]",
-        'locale = "en-gb"',
+        f"locale = {_string(generated.LOCALE)}",
         *_array("extend-ignore-re", dictionary.ignore_patterns),
         "",
         *_markdown_section(dictionary.markdown_patterns),
@@ -113,8 +139,25 @@ def render(dictionary: Dictionary) -> str:
     ]
     lines.extend(
         f"{_string(word)} = {_string(correction)}"
-        for word, correction in _word_mappings(dictionary).items()
+        for word, correction in word_mappings(dictionary).items()
     )
     rendered = "\n".join(lines) + "\n"
     tomllib.loads(rendered)
     return rendered
+
+
+def generated_shape() -> cabc.Mapping[str, object]:
+    """Return every table and key a generated configuration can hold.
+
+    Returns
+    -------
+    collections.abc.Mapping[str, object]
+        Parsed output of the renderer with every optional table present.
+
+    Examples
+    --------
+    >>> sorted(generated_shape())
+    ['default', 'files', 'type']
+    """
+    # The Markdown table is the only one the renderer can omit.
+    return tomllib.loads(render(Dictionary(markdown_patterns=("example",))))

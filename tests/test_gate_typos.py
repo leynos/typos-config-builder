@@ -58,7 +58,7 @@ def test_run_typos_keeps_every_command_within_the_byte_budget(
     paths = fake_paths(1200)
     runner = FakeRunner(0)
 
-    exit_code = gate.run_typos(tmp_path, paths, hidden=False, runner=runner)
+    exit_code = gate.run_typos(tmp_path, paths, gate.TyposInvocation(), runner=runner)
 
     assert exit_code == 0
     assert submitted_paths(runner.calls) == [str(path) for path in paths]
@@ -75,7 +75,7 @@ def test_run_typos_splits_wide_paths_into_full_chunks(
     paths = wide_paths(27)
     runner = FakeRunner(0)
 
-    gate.run_typos(tmp_path, paths, hidden=False, runner=runner)
+    gate.run_typos(tmp_path, paths, gate.TyposInvocation(), runner=runner)
 
     assert submitted_paths(runner.calls) == [str(path) for path in paths]
     assert len(runner.calls) == 3
@@ -91,7 +91,7 @@ def test_run_typos_submits_an_oversized_path_alone(tmp_path: pathlib.Path) -> No
     paths = (pathlib.Path("first.md"), oversized, pathlib.Path("last.md"))
     runner = FakeRunner(0)
 
-    gate.run_typos(tmp_path, paths, hidden=False, runner=runner)
+    gate.run_typos(tmp_path, paths, gate.TyposInvocation(), runner=runner)
 
     assert submitted_paths(runner.calls) == [str(path) for path in paths]
     assert [len(submitted_paths([call])) for call in runner.calls] == [1, 1, 1]
@@ -101,7 +101,7 @@ def test_run_typos_skips_invocation_without_files(tmp_path: pathlib.Path) -> Non
     """An empty selection succeeds without starting Typos at all."""
     runner = FakeRunner(2)
 
-    exit_code = gate.run_typos(tmp_path, (), hidden=False, runner=runner)
+    exit_code = gate.run_typos(tmp_path, (), gate.TyposInvocation(), runner=runner)
 
     assert exit_code == 0
     assert not runner.calls, "Typos ran with nothing to check"
@@ -111,7 +111,9 @@ def test_run_typos_returns_the_worst_exit_code(tmp_path: pathlib.Path) -> None:
     """One failing chunk fails the whole Typos stage."""
     runner = FakeRunner(0, 2, 0)
 
-    exit_code = gate.run_typos(tmp_path, wide_paths(27), hidden=False, runner=runner)
+    exit_code = gate.run_typos(
+        tmp_path, wide_paths(27), gate.TyposInvocation(), runner=runner
+    )
 
     assert exit_code == 2
 
@@ -121,7 +123,7 @@ def test_run_typos_rejects_a_signalled_exit(tmp_path: pathlib.Path) -> None:
     runner = FakeRunner(-9)
 
     with pytest.raises(gate.TyposFailedError) as error:
-        gate.run_typos(tmp_path, fake_paths(1), hidden=False, runner=runner)
+        gate.run_typos(tmp_path, fake_paths(1), gate.TyposInvocation(), runner=runner)
 
     assert "signal 9" in str(error.value)
 
@@ -130,7 +132,9 @@ def test_run_typos_aggregates_a_failing_final_chunk(tmp_path: pathlib.Path) -> N
     """A finding in the last chunk still fails the whole Typos stage."""
     runner = FakeRunner(0, 0, 2)
 
-    exit_code = gate.run_typos(tmp_path, wide_paths(27), hidden=False, runner=runner)
+    exit_code = gate.run_typos(
+        tmp_path, wide_paths(27), gate.TyposInvocation(), runner=runner
+    )
 
     assert exit_code == 2
     assert len(runner.calls) == 3
@@ -142,7 +146,7 @@ def test_run_typos_passes_the_generated_configuration(
     """Typos is pointed at the generated configuration and honours exclusions."""
     runner = FakeRunner(0)
 
-    gate.run_typos(tmp_path, fake_paths(1), hidden=False, runner=runner)
+    gate.run_typos(tmp_path, fake_paths(1), gate.TyposInvocation(), runner=runner)
 
     argv = runner.calls[0].argv
     assert argv[0].endswith(("typos", "typos.exe"))
@@ -157,7 +161,12 @@ def test_run_typos_separates_options_from_tracked_paths(
     """A tracked path beginning with a dash is passed as a path, not an option."""
     runner = FakeRunner(0)
 
-    gate.run_typos(tmp_path, (pathlib.Path("-hidden.md"),), hidden=True, runner=runner)
+    gate.run_typos(
+        tmp_path,
+        (pathlib.Path("-hidden.md"),),
+        gate.TyposInvocation(hidden=True),
+        runner=runner,
+    )
 
     argv = runner.calls[0].argv
     assert argv[-2:] == ("--", "-hidden.md")
@@ -185,6 +194,8 @@ def test_scope_all_adds_the_hidden_flag(tmp_path: pathlib.Path) -> None:
     """Checking every tracked path includes dotted directories."""
     runner = FakeRunner(0)
 
-    gate.run_typos(tmp_path, fake_paths(1), hidden=True, runner=runner)
+    gate.run_typos(
+        tmp_path, fake_paths(1), gate.TyposInvocation(hidden=True), runner=runner
+    )
 
     assert "--hidden" in runner.calls[0].argv
