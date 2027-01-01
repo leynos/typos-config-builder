@@ -369,9 +369,13 @@ expression:
 ```yaml
 runs-on: >-
   ${{ (github.event.pull_request.head.repo.fork
-  || github.event.pull_request.user.login == 'dependabot[bot]')
+  || github.event.pull_request.user.login == 'dependabot[bot]'
+  || vars.UBICLOUD_RUNNERS == 'off')
   && 'ubuntu-latest' || 'ubicloud-standard-2' }}
 ```
+
+Setting the repository variable `UBICLOUD_RUNNERS` to `off` sends both lanes to
+the hosted runner as well. Nothing changes while the variable is unset.
 
 A pull request from a fork cannot obtain an Ubicloud runner, so it falls back to
 `ubuntu-latest`. So does a pull request Dependabot opened: hosted minutes cost
@@ -397,14 +401,10 @@ runner. Every job whose `runs-on` can select Ubicloud therefore states its own
 (its first main run took 5.1 min, run 36708777716) and `coverage-upload` at 5
 (48 s, run 36708777455).
 
-`tests/test_runner_placement_contract.py` holds the placement to the files. It
-evaluates the expression for a push or dispatch, a same-repository pull
-request, a fork and a Dependabot pull request, rejects a literal label,
-inverted arms, another label, another condition, a missing Dependabot arm and
-an actor test, inventories and refuses a runner named through the matrix, and
-asserts an exact inventory of the jobs that can land on Ubicloud with their
-runner class and ceiling. A change that adds, removes or re-times such a job
-fails it until the inventory is updated in the same commit.
+`tests/test_runner_placement_contract.py` asserts an exact inventory of the
+jobs that can land on Ubicloud with their ceilings, including a runner named
+through the matrix. A change that adds, removes or re-times such a job fails it
+until the inventory is updated in the same commit.
 
 ## Change discipline
 
