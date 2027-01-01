@@ -60,7 +60,7 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Generate coverage
-        uses: leynos/shared-actions/.github/actions/generate-coverage@20f4777cfc7619634408ce15b3761ec1f244d7ef
+        uses: leynos/shared-actions/.github/actions/generate-coverage@2db760517e882ca44cf8fdaafd9c1eaff528e7f2
         with:
           output-path: coverage.xml
           format: cobertura
@@ -87,7 +87,7 @@ jobs:
         if: >-
           steps.codescene-token.outputs.available == 'true'
           && github.ref == 'refs/heads/main'
-        uses: leynos/shared-actions/.github/actions/upload-codescene-coverage@20f4777cfc7619634408ce15b3761ec1f244d7ef
+        uses: leynos/shared-actions/.github/actions/upload-codescene-coverage@2db760517e882ca44cf8fdaafd9c1eaff528e7f2
         with:
           format: cobertura
           path: coverage.xml
@@ -117,7 +117,7 @@ jobs:
       contents: read
     steps:
       - name: Publish the ratchet baseline
-        uses: leynos/shared-actions/.github/actions/publish-coverage-baseline@20f4777cfc7619634408ce15b3761ec1f244d7ef
+        uses: leynos/shared-actions/.github/actions/publish-coverage-baseline@2db760517e882ca44cf8fdaafd9c1eaff528e7f2
         with:
           artefact-name: coverage-baseline-handover
           baseline-python-file: .coverage-baseline.typos-config-builder.python
