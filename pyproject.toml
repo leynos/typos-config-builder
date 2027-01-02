@@ -318,3 +318,7 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["typos_config_builder"]
+
+[tool.mutmut]
+source_paths = ["typos_config_builder/"]
+pytest_add_cli_args_test_selection = ["tests/"]
