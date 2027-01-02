@@ -284,3 +284,50 @@ def test_gate_publishes_a_failure_metric_before_re_raising(
     assert err_lines == [
         "metric phrase_scan_files_failed_total{reason=directory-replacement}=1"
     ], "count the failure under its fixed reason"
+
+
+def test_gate_passes_with_an_unstaged_deletion(
+    tmp_path: pathlib.Path, authority: pathlib.Path
+) -> None:
+    """A tracked file deleted without staging is skipped by both gate stages."""
+    repository = build_repository(
+        tmp_path,
+        {"README.md": "Ordinary prose only.\n", "notes.txt": "Plain notes.\n"},
+    )
+    (repository / "README.md").unlink()
+    runner = FakeRunner(0)
+
+    result = gate.gate(
+        repository,
+        gate.GateOptions(source=str(authority), scope="all"),
+        runner=runner,
+    )
+
+    assert result.is_clean, "an unstaged deletion failed the gate"
+    assert result.status == 0
+    argv = runner.calls[0].argv
+    assert "README.md" not in argv
+    assert "notes.txt" in argv
+
+
+def test_gate_passes_with_a_clean_worktree(
+    tmp_path: pathlib.Path, authority: pathlib.Path
+) -> None:
+    """An unchanged clean worktree passes the gate with all tracked files checked."""
+    repository = build_repository(
+        tmp_path,
+        {"README.md": "Ordinary prose only.\n", "notes.txt": "Plain notes.\n"},
+    )
+    runner = FakeRunner(0)
+
+    result = gate.gate(
+        repository,
+        gate.GateOptions(source=str(authority), scope="all"),
+        runner=runner,
+    )
+
+    assert result.is_clean
+    assert result.status == 0
+    argv = runner.calls[0].argv
+    assert "README.md" in argv
+    assert "notes.txt" in argv
